@@ -23,11 +23,10 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <!-- AdMob app id. This is Google's TEST id: replace it with your own
-             from the AdMob console before releasing. -->
+        <!-- AdMob app id for Galaxy Fighter. -->
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="ca-app-pub-3940256099942544~3347511713"/>
+            android:value="ca-app-pub-9383091777642428~5888879826"/>
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />

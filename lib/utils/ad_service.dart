@@ -20,13 +20,23 @@ class AdService {
   static final AdService instance = AdService._();
 
   // ---------------------------------------------------------------- Ad units
-  // These are Google's public TEST ids. Before releasing, replace them with
-  // your own from the AdMob console (and the app id in AndroidManifest.xml).
-  // Never click your own real ads: AdMob can ban the account.
-  static const String _rewardedUnitId =
+  // Debug builds always use Google's public TEST units, so testing on your
+  // own phone never touches real ads (clicking your own real ads can get the
+  // AdMob account banned). Release builds use the real units.
+  static const String _testRewardedUnitId =
       'ca-app-pub-3940256099942544/5224354917';
-  static const String _interstitialUnitId =
+  static const String _testInterstitialUnitId =
       'ca-app-pub-3940256099942544/1033173712';
+
+  static const String _realRewardedUnitId =
+      'ca-app-pub-9383091777642428/3922587265';
+  static const String _realInterstitialUnitId =
+      'ca-app-pub-9383091777642428/7639998354';
+
+  static const String _rewardedUnitId =
+      kReleaseMode ? _realRewardedUnitId : _testRewardedUnitId;
+  static const String _interstitialUnitId =
+      kReleaseMode ? _realInterstitialUnitId : _testInterstitialUnitId;
 
   static const int _interstitialEveryNRuns = 3;
   static const Duration _interstitialCooldown = Duration(minutes: 2);
