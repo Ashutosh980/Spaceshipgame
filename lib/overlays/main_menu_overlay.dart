@@ -10,6 +10,7 @@ import '../utils/settings_provider.dart';
 import '../utils/user_service.dart';
 import '../utils/cloud_service.dart';
 import '../utils/progress_service.dart';
+import '../utils/ad_service.dart';
 import 'hangar_dialog.dart';
 import 'menu_button.dart';
 
@@ -94,6 +95,23 @@ class _MainMenuOverlayState extends State<MainMenuOverlay> {
                     activeThumbColor: const Color(0xFF00E676),
                     value: settings.vibrationEnabled,
                     onChanged: (val) => settings.toggleVibration(),
+                  ),
+                  // Only shown where Google requires it (e.g. the EU).
+                  FutureBuilder<bool>(
+                    future: AdService.instance.isPrivacyOptionsRequired(),
+                    builder: (context, snap) => snap.data == true
+                        ? ListTile(
+                            leading: const Icon(Icons.privacy_tip_outlined,
+                                color: Colors.white70),
+                            title: const Text(
+                              'Privacy choices',
+                              style:
+                                  TextStyle(color: Colors.white, fontSize: 18),
+                            ),
+                            onTap: () =>
+                                AdService.instance.showPrivacyOptionsForm(),
+                          )
+                        : const SizedBox.shrink(),
                   ),
                 ],
               );
