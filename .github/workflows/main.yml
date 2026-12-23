@@ -20,17 +20,21 @@ jobs:
         uses: actions/checkout@v4
 
       # 2️⃣ Set up Java
+      # Same Java as local builds: the lint in Android Gradle Plugin 9.3
+      # crashes on Java 17 (NoSuchMethodError in lintVitalAnalyzeRelease).
       - name: Set up Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'zulu'
-          java-version: '17'
+          java-version: '25'
 
       # 3️⃣ Set up Flutter
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
+          # Pinned to the Flutter version the project is developed with.
+          flutter-version: '3.50.1'
           architecture: x64
           cache: true
 
