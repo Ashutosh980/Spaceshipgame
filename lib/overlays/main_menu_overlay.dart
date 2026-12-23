@@ -139,6 +139,7 @@ class _MainMenuOverlayState extends State<MainMenuOverlay> {
                               style: TextStyle(color: Colors.white),
                             ),
                             content: TextField(
+                              maxLength: 20,
                               style: const TextStyle(color: Colors.white),
                               decoration: const InputDecoration(
                                 enabledBorder: UnderlineInputBorder(

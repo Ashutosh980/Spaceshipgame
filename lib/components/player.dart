@@ -82,6 +82,20 @@ class Player extends SpriteComponent
     }
   }
 
+  /// Restores power-up timers from a saved game.
+  void restorePowerUps({
+    required double shield,
+    required double rapidFire,
+    required double multiShot,
+  }) {
+    shieldTimer = shield;
+    rapidFireTimer = rapidFire;
+    multiShotTimer = multiShot;
+    hasShield = shield > 0;
+    hasRapidFire = rapidFire > 0;
+    hasMultiShot = multiShot > 0;
+  }
+
   void reset() {
     position = Vector2(gameRef.size.x / 2, gameRef.size.y - 120);
     lives = 3;

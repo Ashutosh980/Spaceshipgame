@@ -50,9 +50,15 @@ class UserService {
     await prefs.setString('userName', newName);
     // 2. Sync to Firestore so others can see the name in the Top 10
     String deviceId = await _generateDeviceId();
-    await FirebaseFirestore.instance
-        .collection('users')
-        .doc(deviceId)
-        .update({'userName': newName});
+    // update() throws if the player has never posted a score (no document
+    // yet); the name is uploaded with their first score instead.
+    try {
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(deviceId)
+          .update({'userName': newName});
+    } on FirebaseException catch (e) {
+      debugPrint('Name sync skipped: ${e.code}');
+    }
   }
 }

@@ -5,18 +5,20 @@ import '../game.dart';
 
 class Asteroid extends SpriteComponent
     with CollisionCallbacks, HasGameRef<GalaxyFighterGame> {
+  static final Random _random = Random();
+
   final double speed;
   final double rotationSpeed;
   int health;
 
   Asteroid(double screenWidth, {int difficultyLevel = 1})
-      : speed = 150 + Random().nextDouble() * (150 + difficultyLevel * 20),
-        rotationSpeed = (Random().nextDouble() - 0.5) * 2,
-        health = 1 + (Random().nextBool() && difficultyLevel > 3 ? 1 : 0),
+      : speed = 150 + _random.nextDouble() * (150 + difficultyLevel * 20),
+        rotationSpeed = (_random.nextDouble() - 0.5) * 2,
+        health = 1 + (_random.nextBool() && difficultyLevel > 3 ? 1 : 0),
         super(
-          size: Vector2.all(50 + Random().nextDouble() * 30),
+          size: Vector2.all(50 + _random.nextDouble() * 30),
           position: Vector2(
-            Random().nextDouble() * (screenWidth - 60),
+            _random.nextDouble() * (screenWidth - 60),
             -60,
           ),
           anchor: Anchor.center,

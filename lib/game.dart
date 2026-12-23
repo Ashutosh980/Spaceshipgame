@@ -42,8 +42,9 @@ enum GameState { menu, playing, paused, gameOver }
 /// Cross-component events → GameEventBus
 class GalaxyFighterGame extends FlameGame
     with PanDetector, TapDetector, HasCollisionDetection {
-  static const int MAX_ASTEROIDS = 30;
-  static const int MAX_POWERUPS = 3;
+  static const int maxAsteroids = 30;
+  static const int maxPowerUps = 3;
+  static final Random _random = Random();
 
   // --- Core state ---
   late Player player;
@@ -247,7 +248,7 @@ class GalaxyFighterGame extends FlameGame
   @override
   void onTapDown(TapDownInfo info) {
     if (state == GameState.playing) {
-      final touchPoint = info.eventPosition.global;
+      final touchPoint = info.eventPosition.widget;
       if (touchPoint.x > size.x / 2 - 40 &&
           touchPoint.x < size.x / 2 + 40 &&
           touchPoint.y < 60) {
@@ -318,7 +319,7 @@ class GalaxyFighterGame extends FlameGame
     // Spawn asteroids
     spawnTimer += dt;
     if (spawnTimer > difficultyScaler.spawnRate) {
-      if (children.whereType<Asteroid>().length < MAX_ASTEROIDS) {
+      if (children.whereType<Asteroid>().length < maxAsteroids) {
         add(Asteroid(size.x,
             difficultyLevel: difficultyScaler.difficultyLevel));
       }
@@ -328,13 +329,13 @@ class GalaxyFighterGame extends FlameGame
     // Spawn power-ups
     powerUpTimer += dt;
     if (powerUpTimer > 8) {
-      if (children.whereType<PowerUp>().length < MAX_POWERUPS) {
+      if (children.whereType<PowerUp>().length < maxPowerUps) {
         final types = PowerUpType.values;
-        final type = types[Random().nextInt(types.length)];
+        final type = types[_random.nextInt(types.length)];
         add(PowerUp(
           type: type,
           position:
-              Vector2(Random().nextDouble() * (size.x - 40) + 20, -40),
+              Vector2(_random.nextDouble() * (size.x - 40) + 20, -40),
         ));
       }
       powerUpTimer = 0;
@@ -351,6 +352,12 @@ class GalaxyFighterGame extends FlameGame
       prefs.setInt('saved_lives', player.lives);
       prefs.setInt('saved_difficulty', difficultyScaler.difficultyLevel);
       prefs.setInt('saved_destroyed', destroyedCount);
+      // A boss fight in progress (or about to start) must survive a resume,
+      // otherwise it is skipped: the boss check only runs on level-up.
+      prefs.setBool('saved_boss_active', isBossFightActive);
+      prefs.setDouble('saved_shield', player.shieldTimer);
+      prefs.setDouble('saved_rapid_fire', player.rapidFireTimer);
+      prefs.setDouble('saved_multi_shot', player.multiShotTimer);
     });
   }
 
@@ -367,6 +374,20 @@ class GalaxyFighterGame extends FlameGame
     difficultyScaler.reset(prefs.getInt('saved_difficulty') ?? 1);
     _lastKnownLevel = difficultyScaler.difficultyLevel;
     destroyedCount = prefs.getInt('saved_destroyed') ?? 0;
+    hud.score = score;
+
+    player.restorePowerUps(
+      shield: prefs.getDouble('saved_shield') ?? 0,
+      rapidFire: prefs.getDouble('saved_rapid_fire') ?? 0,
+      multiShot: prefs.getDouble('saved_multi_shot') ?? 0,
+    );
+
+    final bossWasActive = prefs.getBool('saved_boss_active') ?? false;
+    final level = difficultyScaler.difficultyLevel;
+    if (bossWasActive && level % 10 == 0) {
+      // The boss restarts at full health.
+      _startBossFight(level ~/ 10);
+    }
   }
 
   // ------------------------------------------------ Pause / resume / menu
