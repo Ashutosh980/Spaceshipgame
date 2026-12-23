@@ -17,7 +17,7 @@ jobs:
     steps:
       # 1️⃣ Checkout repo
       - name: Checkout repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       # 2️⃣ Set up Java
       # Same Java as local builds: the lint in Android Gradle Plugin 9.3
@@ -71,15 +71,9 @@ jobs:
           flutter clean
           flutter pub get
 
-      # 7️⃣ Build release APKs and AAB
-      - name: Build APK & AAB
-        # run: |
-        #   flutter build apk --release --split-per-abi
-        #   flutter build appbundle --release
-        #     - name: Build APK & AAB
+      # 7️⃣ Build the release App Bundle (the only format Play Store takes)
+      - name: Build AAB
         run: |
-          flutter build apk --release --split-per-abi \
-            --build-name=$VERSION_NAME --build-number=$VERSION_CODE
           flutter build appbundle --release \
             --build-name=$VERSION_NAME --build-number=$VERSION_CODE
 
@@ -91,15 +85,14 @@ jobs:
           serviceAccountJsonPlainText: ${{ secrets.PLAYSTORE_SERVICE_ACCOUNT }}
           packageName: ${{ secrets.PACKAGE_NAME }}
           releaseFiles: build/app/outputs/bundle/release/*.aab
-          track: internal
+          tracks: internal
           status: completed
 
-      # 9️⃣ Upload APKs & AAB to GitHub Release
+      # 9️⃣ Upload AAB to GitHub Release
       - name: Upload Android artifacts to GitHub Release
         uses: ncipollo/release-action@v1
         with:
           artifacts: |
-            build/app/outputs/flutter-apk/*.apk
             build/app/outputs/bundle/release/*.aab
           tag: v1.0.${{ github.run_number }}
           token: ${{ secrets.GITHUB_TOKEN }}
