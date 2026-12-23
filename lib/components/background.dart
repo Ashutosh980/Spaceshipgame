@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:ui';
 import 'package:flame/components.dart';
 import '../game.dart';
@@ -22,18 +23,18 @@ class Background extends SpriteComponent
 /// Scrolling star field for parallax depth
 class StarField extends PositionComponent with HasGameRef<GalaxyFighterGame> {
   final List<_Star> _stars = [];
+  final Paint _paint = Paint();
+  final Random _rng = Random();
 
   @override
   Future<void> onLoad() async {
-    final rng = DateTime.now().millisecondsSinceEpoch;
     for (int i = 0; i < 60; i++) {
-      final seed = rng + i * 17;
       _stars.add(_Star(
-        x: (seed * 13 % 1000).toDouble() / 1000 * gameRef.size.x,
-        y: (seed * 31 % 1000).toDouble() / 1000 * gameRef.size.y,
-        speed: 20.0 + (seed * 7 % 100).toDouble(),
-        brightness: 0.3 + (seed * 11 % 70).toDouble() / 100,
-        radius: 0.5 + (seed * 3 % 20).toDouble() / 10,
+        x: _rng.nextDouble() * gameRef.size.x,
+        y: _rng.nextDouble() * gameRef.size.y,
+        speed: 20.0 + _rng.nextDouble() * 100,
+        brightness: 0.3 + _rng.nextDouble() * 0.7,
+        radius: 0.5 + _rng.nextDouble() * 2,
       ));
     }
   }
@@ -45,7 +46,7 @@ class StarField extends PositionComponent with HasGameRef<GalaxyFighterGame> {
       s.y += s.speed * dt;
       if (s.y > gameRef.size.y) {
         s.y = -2;
-        s.x = (s.x * 7 + 13) % gameRef.size.x;
+        s.x = _rng.nextDouble() * gameRef.size.x;
       }
     }
   }
@@ -53,12 +54,11 @@ class StarField extends PositionComponent with HasGameRef<GalaxyFighterGame> {
   @override
   void render(Canvas canvas) {
     for (final s in _stars) {
-      final paint = Paint()
-        ..color = Color.fromARGB(
+      _paint.color = Color.fromARGB(
           (s.brightness * 255).toInt(),
           200, 220, 255,
         );
-      canvas.drawCircle(Offset(s.x, s.y), s.radius, paint);
+      canvas.drawCircle(Offset(s.x, s.y), s.radius, _paint);
     }
   }
 }

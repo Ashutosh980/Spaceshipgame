@@ -11,6 +11,7 @@ class PowerUp extends PositionComponent
   final PowerUpType type;
   final double speed = 120;
   double _glowPhase = 0;
+  late final TextPainter _iconPainter;
 
   PowerUp({required this.type, required Vector2 position})
       : super(
@@ -21,6 +22,10 @@ class PowerUp extends PositionComponent
 
   @override
   Future<void> onLoad() async {
+    _iconPainter = TextPainter(
+      text: TextSpan(text: _icon, style: TextStyle(fontSize: size.x * 0.4)),
+      textDirection: TextDirection.ltr,
+    )..layout();
     add(CircleHitbox(
       radius: size.x * 0.45,
       position: size / 2,
@@ -79,10 +84,7 @@ class PowerUp extends PositionComponent
     canvas.drawCircle(Offset(size.x / 2, size.y / 2), size.x * 0.3, corePaint);
 
     // Icon text
-    final tp = TextPainter(
-      text: TextSpan(text: _icon, style: TextStyle(fontSize: size.x * 0.4)),
-      textDirection: TextDirection.ltr,
-    )..layout();
+    final tp = _iconPainter;
     tp.paint(canvas, Offset((size.x - tp.width) / 2, (size.y - tp.height) / 2));
   }
 }

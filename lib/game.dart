@@ -292,17 +292,18 @@ class GalaxyFighterGame extends FlameGame
       final oldLevel = _lastKnownLevel;
       _lastKnownLevel = difficultyScaler.difficultyLevel;
       
-      add(FloatingText(
-        position: size / 2,
-        text: 'LEVEL $oldLevel COMPLETED',
-        color: Colors.yellow,
-        duration: 2.0,
-      ));
-      
       GameEventBus.instance.emit(GameEvent.levelUp);
 
       if (difficultyScaler.difficultyLevel % 10 == 0) {
+        // The boss warning takes the centre of the screen instead.
         _startBossFight(difficultyScaler.difficultyLevel ~/ 10);
+      } else {
+        add(FloatingText(
+          position: size / 2,
+          text: 'LEVEL $oldLevel COMPLETED',
+          color: Colors.yellow,
+          duration: 2.0,
+        ));
       }
     }
 

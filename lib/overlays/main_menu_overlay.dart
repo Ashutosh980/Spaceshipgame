@@ -128,7 +128,8 @@ class _MainMenuOverlayState extends State<MainMenuOverlay> {
                   IconButton(
                     icon: const Icon(Icons.edit, color: Colors.white70),
                     onPressed: () async {
-                      String tempName = UserService().userName;
+                      final nameController =
+                          TextEditingController(text: UserService().userName);
                       final String? newName = await showDialog<String>(
                         context: context,
                         builder: (context) {
@@ -149,8 +150,7 @@ class _MainMenuOverlayState extends State<MainMenuOverlay> {
                                   borderSide: BorderSide(color: Color(0xFFFFAB00)),
                                 ),
                               ),
-                              onChanged: (val) => tempName = val,
-                              controller: TextEditingController(text: tempName),
+                              controller: nameController,
                             ),
                             actions: [
                               TextButton(
@@ -161,7 +161,8 @@ class _MainMenuOverlayState extends State<MainMenuOverlay> {
                                 ),
                               ),
                               TextButton(
-                                onPressed: () => Navigator.pop(context, tempName),
+                                onPressed: () =>
+                                    Navigator.pop(context, nameController.text),
                                 child: const Text(
                                   'SAVE',
                                   style: TextStyle(color: Color(0xFFFFAB00)),
@@ -288,7 +289,18 @@ class _MainMenuOverlayState extends State<MainMenuOverlay> {
         final jsonStr = RemoteConfigService.instance.specialEventsJson;
         List<dynamic> events = [];
         try {
-          events = jsonDecode(jsonStr);
+          final decoded = jsonDecode(jsonStr);
+          if (decoded is List) {
+            // Keep only well-formed entries; anything else would crash below.
+            events = decoded
+                .whereType<Map>()
+                .map((e) => {
+                      'title': e['title']?.toString(),
+                      'description': e['description']?.toString(),
+                      'imageUrl': e['imageUrl']?.toString(),
+                    })
+                .toList();
+          }
         } catch (e) {
           // Fallback for JSON parse errors
         }
