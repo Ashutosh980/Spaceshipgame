@@ -20,3 +20,12 @@
 -keepattributes SourceFile,LineNumberTable
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 -keep public class * extends java.lang.Exception
+
+# WorkManager (pulled in by Google Mobile Ads) creates its Room database
+# (androidx.work.impl.WorkDatabase_Impl) by reflection at app start. If R8
+# strips the generated class, the app crashes on launch with
+# "Failed to create an instance of androidx.work.impl.WorkDatabase".
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+-keep class androidx.work.impl.WorkDatabase_Impl { *; }
+-keep class androidx.work.** { *; }
+-dontwarn androidx.work.**
