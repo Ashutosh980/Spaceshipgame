@@ -18,7 +18,8 @@ class Asteroid extends SpriteComponent
         super(
           size: Vector2.all(50 + _random.nextDouble() * 30),
           position: Vector2(
-            _random.nextDouble() * (screenWidth - 60),
+            // Anchor is the centre: keep the whole asteroid on screen.
+            30 + _random.nextDouble() * (screenWidth - 60),
             -60,
           ),
           anchor: Anchor.center,

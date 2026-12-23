@@ -2,7 +2,6 @@ import 'package:flame/components.dart';
 import 'package:flame/collisions.dart';
 import 'package:flutter/material.dart';
 import '../game.dart';
-import 'player.dart';
 
 class EnemyBullet extends PositionComponent
     with CollisionCallbacks, HasGameReference<GalaxyFighterGame> {
@@ -57,10 +56,7 @@ class EnemyBullet extends PositionComponent
 
   @override
   void onCollision(Set<Vector2> intersectionPoints, PositionComponent other) {
-    if (other is Player) {
-      other.takeHit();
-      if (!isRemoved) removeFromParent();
-    }
+    // Hits on the player are handled in Player.onCollision.
     super.onCollision(intersectionPoints, other);
   }
 }

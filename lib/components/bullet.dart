@@ -60,7 +60,12 @@ class Bullet extends PositionComponent
 
  @override
   void onCollision(Set<Vector2> intersectionPoints, PositionComponent other) {
+    // Removal is deferred to the end of the tick, so without these guards one
+    // bullet could hit two targets, or two bullets could both "kill" the same
+    // asteroid and score it twice.
+    if (isRemoving || isRemoved) return;
     if (other is Asteroid) {
+      if (other.health <= 0) return;
       other.health--;
 
       if (other.health <= 0) {
@@ -94,6 +99,7 @@ class Bullet extends PositionComponent
 
       if (!isRemoved) removeFromParent();
     } else if (other is Boss) {
+      if (other.health <= 0) return;
       other.takeDamage(1);
       gameRef.add(FloatingText(
         position: other.position.clone(),
