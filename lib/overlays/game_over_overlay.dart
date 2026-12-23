@@ -1,14 +1,34 @@
 import 'package:flutter/material.dart';
 import '../game.dart';
+import '../utils/ad_service.dart';
 import 'overlay_gradient_button.dart';
 
-class GameOverOverlay extends StatelessWidget {
+class GameOverOverlay extends StatefulWidget {
   final GalaxyFighterGame game;
 
   const GameOverOverlay({super.key, required this.game});
 
   @override
+  State<GameOverOverlay> createState() => _GameOverOverlayState();
+}
+
+class _GameOverOverlayState extends State<GameOverOverlay> {
+  bool _loadingAd = false;
+
+  GalaxyFighterGame get game => widget.game;
+
+  Future<void> _doubleCoins() async {
+    setState(() => _loadingAd = true);
+    await game.doubleCoins();
+    if (mounted) setState(() => _loadingAd = false);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final coins = game.coinsDoubled ? game.runCoins * 2 : game.runCoins;
+    final canDouble = !game.coinsDoubled &&
+        game.runCoins > 0 &&
+        AdService.instance.isRewardedReady;
     return Material(
       color: Colors.black.withAlpha(180),
       child: Center(
@@ -72,6 +92,28 @@ class GameOverOverlay extends StatelessWidget {
                 '${game.difficultyScaler.difficultyLevel}',
                 const Color(0xFF00E676),
               ),
+              const SizedBox(height: 8),
+              _statRow(
+                'COINS',
+                game.coinsDoubled ? '$coins  (x2)' : '$coins',
+                const Color(0xFFFFD740),
+              ),
+              if (canDouble || _loadingAd) ...[
+                const SizedBox(height: 18),
+                _loadingAd
+                    ? const CircularProgressIndicator(color: Color(0xFFFFD740))
+                    : GestureDetector(
+                        onTap: _doubleCoins,
+                        child: const OverlayGradientButton(
+                          text: '▶  WATCH AD: DOUBLE COINS',
+                          gradientColors: [
+                            Color(0xFFFFAB00),
+                            Color(0xFFFFD740),
+                          ],
+                          width: double.infinity,
+                        ),
+                      ),
+              ],
               const SizedBox(height: 28),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,

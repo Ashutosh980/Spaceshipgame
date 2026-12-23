@@ -1,5 +1,5 @@
 /// Scaling stats for each boss encounter.
-/// Boss 1 appears at level 10, Boss 2 at level 20, and so on.
+/// Boss 1 appears at level 5, Boss 2 at level 10, and so on.
 class BossConfig {
   final int bossNumber;
   final int maxHealth;

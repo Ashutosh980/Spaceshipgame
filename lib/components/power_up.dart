@@ -7,11 +7,10 @@ import '../game.dart';
 enum PowerUpType { shield, rapidFire, multiShot, heal }
 
 class PowerUp extends PositionComponent
-    with CollisionCallbacks, HasGameRef<GalaxyFighterGame> {
+    with CollisionCallbacks, HasGameReference<GalaxyFighterGame> {
   final PowerUpType type;
   final double speed = 120;
   double _glowPhase = 0;
-  late final TextPainter _iconPainter;
 
   PowerUp({required this.type, required Vector2 position})
       : super(
@@ -22,10 +21,6 @@ class PowerUp extends PositionComponent
 
   @override
   Future<void> onLoad() async {
-    _iconPainter = TextPainter(
-      text: TextSpan(text: _icon, style: TextStyle(fontSize: size.x * 0.4)),
-      textDirection: TextDirection.ltr,
-    )..layout();
     add(CircleHitbox(
       radius: size.x * 0.45,
       position: size / 2,
@@ -46,25 +41,19 @@ class PowerUp extends PositionComponent
     }
   }
 
-  String get _icon {
-    switch (type) {
-      case PowerUpType.shield:
-        return '🛡';
-      case PowerUpType.rapidFire:
-        return '⚡';
-      case PowerUpType.multiShot:
-        return '✦';
-      case PowerUpType.heal:
-        return '♥';
-    }
-  }
-
   @override
   void update(double dt) {
     super.update(dt);
-    position.y += speed * dt;
     _glowPhase += dt * 4;
-    if (position.y > gameRef.size.y + size.y) {
+    final player = game.player;
+    final toPlayer = player.position - position;
+    if (player.magnet && toPlayer.length < 220) {
+      // Magnet upgrade: pulled towards the ship.
+      position.addScaled(toPlayer.normalized(), 320 * dt);
+    } else {
+      position.y += speed * dt;
+    }
+    if (position.y > game.size.y + size.y) {
       if (!isRemoved) removeFromParent();
     }
   }
@@ -83,8 +72,52 @@ class PowerUp extends PositionComponent
       ..color = _color.withAlpha((180 + glowIntensity * 75).toInt());
     canvas.drawCircle(Offset(size.x / 2, size.y / 2), size.x * 0.3, corePaint);
 
-    // Icon text
-    final tp = _iconPainter;
-    tp.paint(canvas, Offset((size.x - tp.width) / 2, (size.y - tp.height) / 2));
+    _drawIcon(canvas, Offset(size.x / 2, size.y / 2), size.x * 0.17);
+  }
+
+  static final Paint _iconPaint = Paint()..color = Colors.white;
+
+  /// Simple white symbols, drawn so they look the same on every phone.
+  void _drawIcon(Canvas canvas, Offset c, double r) {
+    switch (type) {
+      case PowerUpType.shield:
+        final p = Path()
+          ..moveTo(c.dx, c.dy - r * 1.2)
+          ..lineTo(c.dx + r, c.dy - r * 0.6)
+          ..lineTo(c.dx + r * 0.8, c.dy + r * 0.5)
+          ..lineTo(c.dx, c.dy + r * 1.2)
+          ..lineTo(c.dx - r * 0.8, c.dy + r * 0.5)
+          ..lineTo(c.dx - r, c.dy - r * 0.6)
+          ..close();
+        canvas.drawPath(p, _iconPaint);
+      case PowerUpType.rapidFire:
+        final p = Path()
+          ..moveTo(c.dx + r * 0.3, c.dy - r * 1.3)
+          ..lineTo(c.dx - r * 0.7, c.dy + r * 0.15)
+          ..lineTo(c.dx, c.dy + r * 0.15)
+          ..lineTo(c.dx - r * 0.3, c.dy + r * 1.3)
+          ..lineTo(c.dx + r * 0.7, c.dy - r * 0.15)
+          ..lineTo(c.dx, c.dy - r * 0.15)
+          ..close();
+        canvas.drawPath(p, _iconPaint);
+      case PowerUpType.multiShot:
+        for (final dx in [-r * 0.8, 0.0, r * 0.8]) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromCenter(
+                  center: c.translate(dx, 0), width: r * 0.4, height: r * 2),
+              Radius.circular(r * 0.2),
+            ),
+            _iconPaint,
+          );
+        }
+      case PowerUpType.heal:
+        canvas.drawRect(
+            Rect.fromCenter(center: c, width: r * 0.6, height: r * 2.2),
+            _iconPaint);
+        canvas.drawRect(
+            Rect.fromCenter(center: c, width: r * 2.2, height: r * 0.6),
+            _iconPaint);
+    }
   }
 }

@@ -3,14 +3,27 @@ import 'package:flame/components.dart';
 import 'package:flame/collisions.dart';
 import 'package:flutter/material.dart';
 import '../game.dart';
+import '../utils/game_event_bus.dart';
+import '../utils/progress_service.dart';
+import '../utils/settings_provider.dart';
 import 'asteroid.dart';
 import 'bullet.dart';
-import 'power_up.dart';
 import 'enemy_bullet.dart';
+import 'enemy_ship.dart';
+import 'power_up.dart';
 
 class Player extends SpriteComponent
-    with CollisionCallbacks, HasGameRef<GalaxyFighterGame> {
+    with CollisionCallbacks, HasGameReference<GalaxyFighterGame> {
   int lives = 3;
+  int maxLives = 3;
+
+  // Per-run stats, raised by hangar upgrades and in-run upgrade picks.
+  int damage = 1;
+  int gunLevel = 0; // 0 = single, 1 = double, 2 = triple, 3 = triple+sides
+  double fireRateMult = 1;
+  double powerUpDurationMult = 1;
+  bool magnet = false;
+
   bool hasShield = false;
   bool hasRapidFire = false;
   bool hasMultiShot = false;
@@ -23,16 +36,17 @@ class Player extends SpriteComponent
 
   Player()
       : super(
-          size: Vector2(70, 100),
+          size: Vector2(64, 90),
           anchor: Anchor.center,
         );
 
-  double get shootInterval => hasRapidFire ? 0.1 : 0.25;
+  double get shootInterval => (hasRapidFire ? 0.1 : 0.25) / fireRateMult;
+  bool get isInvincible => _invincibleTimer > 0;
 
   @override
   Future<void> onLoad() async {
     sprite = await Sprite.load('ship.png');
-    position = Vector2(gameRef.size.x / 2, gameRef.size.y - 120);
+    position = Vector2(game.size.x / 2, game.size.y - 120);
     add(CircleHitbox(
       radius: size.x * 0.3,
       position: size / 2,
@@ -43,42 +57,64 @@ class Player extends SpriteComponent
   void moveBy(double dx, double dy) {
     position.x += dx;
     position.y += dy;
-    position.x = position.x.clamp(size.x / 2, gameRef.size.x - size.x / 2);
-    position.y = position.y.clamp(size.y / 2, gameRef.size.y - size.y / 2);
+    position.x = position.x.clamp(size.x / 2, game.size.x - size.x / 2);
+    position.y = position.y.clamp(size.y / 2, game.size.y - size.y / 2);
   }
 
   void shoot() {
     if (shootCooldown > 0) return;
     shootCooldown = shootInterval;
 
-    gameRef.playSfx('shoot.wav');
+    game.playSfx('shoot.wav');
 
-    if (hasMultiShot) {
-      gameRef.add(Bullet(position: position.clone() + Vector2(-15, -40)));
-      gameRef.add(Bullet(position: position.clone() + Vector2(0, -50)));
-      gameRef.add(Bullet(position: position.clone() + Vector2(15, -40)));
-    } else {
-      gameRef.add(Bullet(position: position.clone() + Vector2(0, -50)));
+    // Multi-shot power-up adds two guns on top of the permanent gun level.
+    final level = min(gunLevel + (hasMultiShot ? 2 : 0), 4);
+    final nose = position + Vector2(0, -size.y / 2);
+    void fire(double dx, [double angle = 0]) => game.add(Bullet(
+          position: nose + Vector2(dx, 0),
+          damage: damage,
+          angle: angle,
+        ));
+
+    switch (level) {
+      case 0:
+        fire(0);
+      case 1:
+        fire(-8);
+        fire(8);
+      case 2:
+        fire(0);
+        fire(-14, -0.12);
+        fire(14, 0.12);
+      case 3:
+        fire(-8);
+        fire(8);
+        fire(-18, -0.18);
+        fire(18, 0.18);
+      default:
+        fire(0);
+        fire(-10, -0.1);
+        fire(10, 0.1);
+        fire(-20, -0.25);
+        fire(20, 0.25);
     }
   }
 
   void applyPowerUp(PowerUpType type) {
+    SettingsProvider.instance.haptic(HapticStrength.light);
+    final d = powerUpDurationMult;
     switch (type) {
       case PowerUpType.shield:
         hasShield = true;
-        shieldTimer = 8;
-        break;
+        shieldTimer = 8 * d;
       case PowerUpType.rapidFire:
         hasRapidFire = true;
-        rapidFireTimer = 6;
-        break;
+        rapidFireTimer = 6 * d;
       case PowerUpType.multiShot:
         hasMultiShot = true;
-        multiShotTimer = 7;
-        break;
+        multiShotTimer = 7 * d;
       case PowerUpType.heal:
-        lives = (lives + 1).clamp(0, 5);
-        break;
+        lives = min(lives + 1, maxLives);
     }
   }
 
@@ -96,9 +132,37 @@ class Player extends SpriteComponent
     hasMultiShot = multiShot > 0;
   }
 
+  /// Run stats as a map, for saving a game in progress.
+  Map<String, num> statsToMap() => {
+        'maxLives': maxLives,
+        'damage': damage,
+        'gunLevel': gunLevel,
+        'fireRateMult': fireRateMult,
+        'powerUpDurationMult': powerUpDurationMult,
+        'magnet': magnet ? 1 : 0,
+      };
+
+  void statsFromMap(Map<String, dynamic> m) {
+    maxLives = (m['maxLives'] as num?)?.toInt() ?? maxLives;
+    damage = (m['damage'] as num?)?.toInt() ?? damage;
+    gunLevel = (m['gunLevel'] as num?)?.toInt() ?? gunLevel;
+    fireRateMult = (m['fireRateMult'] as num?)?.toDouble() ?? fireRateMult;
+    powerUpDurationMult =
+        (m['powerUpDurationMult'] as num?)?.toDouble() ?? powerUpDurationMult;
+    magnet = (m['magnet'] as num?) == 1;
+  }
+
+  /// Starts a fresh run, applying permanent hangar upgrades.
   void reset() {
-    position = Vector2(gameRef.size.x / 2, gameRef.size.y - 120);
-    lives = 3;
+    final progress = ProgressService.instance;
+    position = Vector2(game.size.x / 2, game.size.y - 120);
+    maxLives = 3 + progress.startingLivesBonus;
+    lives = maxLives;
+    damage = 1 + progress.startingDamageBonus;
+    gunLevel = 0;
+    fireRateMult = progress.fireRateMult;
+    powerUpDurationMult = progress.powerUpDurationMult;
+    magnet = false;
     hasShield = false;
     hasRapidFire = false;
     hasMultiShot = false;
@@ -108,11 +172,19 @@ class Player extends SpriteComponent
     _invincibleTimer = 0;
   }
 
+  /// Brings the player back after a rewarded-ad revive.
+  void revive({int withLives = 2}) {
+    lives = min(withLives, maxLives);
+    _invincibleTimer = 3;
+    hasShield = true;
+    shieldTimer = 5;
+  }
+
   @override
   void update(double dt) {
-    if (gameRef.state != GameState.playing) return;
+    if (game.state != GameState.playing) return;
     super.update(dt);
-    shootCooldown = (shootCooldown - dt).clamp(0, double.infinity);
+    shootCooldown = max(0, shootCooldown - dt);
     _engineGlow += dt * 8;
 
     if (_invincibleTimer > 0) _invincibleTimer -= dt;
@@ -137,7 +209,11 @@ class Player extends SpriteComponent
 
   @override
   void render(Canvas canvas) {
-    if (gameRef.state != GameState.playing) return;
+    if (game.state != GameState.playing &&
+        game.state != GameState.paused &&
+        game.state != GameState.reviveOffer) {
+      return;
+    }
 
     // Blinking when invincible
     if (_invincibleTimer > 0 && ((_invincibleTimer * 10).toInt() % 2 == 0)) {
@@ -167,15 +243,15 @@ class Player extends SpriteComponent
     // Shield effect
     if (hasShield) {
       final shieldPaint = Paint()
-        ..color = const Color(0xFF00B0FF).withAlpha(60)
+        ..color = const Color(0xFF00B0FF).withAlpha(90)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
       canvas.drawCircle(
-          Offset(size.x / 2, size.y / 2), size.x * 0.6, shieldPaint);
+          Offset(size.x / 2, size.y / 2), size.x * 0.75, shieldPaint);
       final shieldFill = Paint()..color = const Color(0xFF00B0FF).withAlpha(20);
       canvas.drawCircle(
-          Offset(size.x / 2, size.y / 2), size.x * 0.6, shieldFill);
+          Offset(size.x / 2, size.y / 2), size.x * 0.75, shieldFill);
     }
   }
 
@@ -185,6 +261,8 @@ class Player extends SpriteComponent
     if (hasShield) {
       hasShield = false;
       shieldTimer = 0;
+      _invincibleTimer = 0.5;
+      SettingsProvider.instance.haptic(HapticStrength.light);
       if (source != null && !source.isRemoved) source.removeFromParent();
       return;
     }
@@ -192,17 +270,20 @@ class Player extends SpriteComponent
     lives--;
     _invincibleTimer = 1.5;
     if (source != null && !source.isRemoved) source.removeFromParent();
+
+    // Getting hit is a big moment: shake, buzz, break the combo.
+    game.screenshake(duration: 0.3, intensity: 0.8);
+    SettingsProvider.instance.haptic(HapticStrength.heavy);
+    GameEventBus.instance.emit(GameEvent.playerHit, data: lives);
+
     if (lives <= 0) {
-      gameRef.gameOver();
+      game.onOutOfLives();
     }
   }
 
   @override
   void onCollision(Set<Vector2> intersectionPoints, PositionComponent other) {
-    if (other is Asteroid) {
-      takeHit(source: other);
-    }
-    if (other is EnemyBullet) {
+    if (other is Asteroid || other is EnemyBullet || other is EnemyShip) {
       takeHit(source: other);
     }
     if (other is PowerUp) {

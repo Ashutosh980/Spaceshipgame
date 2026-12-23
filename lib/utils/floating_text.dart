@@ -38,6 +38,7 @@ class FloatingText extends PositionComponent {
           ),
         ),
         textDirection: TextDirection.ltr,
+        textAlign: TextAlign.center,
       )..layout();
     }
     return _painter!;

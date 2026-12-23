@@ -2,9 +2,10 @@ import 'dart:math';
 import 'package:flame/components.dart';
 import 'package:flame/collisions.dart';
 import '../game.dart';
+import '../utils/game_event_bus.dart';
 
 class Asteroid extends SpriteComponent
-    with CollisionCallbacks, HasGameRef<GalaxyFighterGame> {
+    with CollisionCallbacks, HasGameReference<GalaxyFighterGame> {
   static final Random _random = Random();
 
   final double speed;
@@ -40,8 +41,10 @@ class Asteroid extends SpriteComponent
     super.update(dt);
     position.y += speed * dt;
     angle += rotationSpeed * dt;
-    if (position.y > gameRef.size.y + size.y) {
-      if (!isRemoved) removeFromParent();
+    if (position.y > game.size.y + size.y) {
+      // Letting one past costs you your combo.
+      GameEventBus.instance.emit(GameEvent.asteroidEscaped);
+      removeFromParent();
     }
   }
 }

@@ -6,7 +6,7 @@ import '../utils/game_event_bus.dart';
 ///
 /// Responsibilities:
 /// - Tracks elapsed time since last difficulty increase
-/// - Increments difficultyLevel every 15 seconds
+/// - Increments difficultyLevel every 12 seconds
 /// - Fires [GameEvent.difficultyIncreased] on the event bus (with new level as data)
 /// - Logs the level-up to analytics
 ///
@@ -16,7 +16,7 @@ class DifficultyScaler extends Component {
   int difficultyLevel;
   double _timer = 0;
 
-  static const double _rampIntervalSeconds = 15.0;
+  static const double _rampIntervalSeconds = 12.0;
 
   bool _paused = false;
 
@@ -53,4 +53,15 @@ class DifficultyScaler extends Component {
   /// Current asteroid spawn rate in seconds (clamped between 0.25 and 0.8).
   double get spawnRate =>
       (0.8 - difficultyLevel * 0.05).clamp(0.25, 0.8);
+
+  /// Seconds between enemy ships, or null before they appear (level 1).
+  /// Keeps shrinking long after the asteroid rate has bottomed out, so the
+  /// game keeps getting harder past level 11.
+  double? get enemySpawnRate => difficultyLevel < 2
+      ? null
+      : (3.6 - difficultyLevel * 0.12).clamp(0.7, 3.6);
+
+  /// Speed multiplier for enemies and their bullets; grows without a cap
+  /// but slowly.
+  double get enemySpeedMult => 1 + (difficultyLevel - 1) * 0.04;
 }

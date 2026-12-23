@@ -27,6 +27,9 @@ enum GameEvent {
   bossDamaged,
   bossSpawned,
   bossDefeated,
+  enemyDestroyed,
+  asteroidEscaped,
+  playerHit,
 }
 
 typedef GameEventHandler = void Function(GameEvent event, {dynamic data});

@@ -47,6 +47,7 @@ dependencies:
   provider: ^6.1.2
   flame_audio: ^2.11.8
   firebase_performance: ^0.10.1+10
+  google_mobile_ads: ^9.3.0
 
 dev_dependencies:
   flutter_test:

@@ -1,12 +1,13 @@
+import 'dart:convert';
 import 'dart:math';
 import 'package:flame/events.dart';
 import 'package:flame/game.dart';
-import 'package:flame/components.dart';
 import 'package:flame/input.dart';
 import 'package:flutter/material.dart';
 import 'package:flame_audio/flame_audio.dart';
-import 'package:galaxy_fighter/utils/screen_shake.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'utils/ad_service.dart';
+import 'utils/screen_shake.dart';
 import 'utils/storage_service.dart';
 import 'utils/remote_config_service.dart';
 import 'utils/analytics_service.dart';
@@ -15,6 +16,7 @@ import 'utils/cloud_service.dart';
 import 'utils/user_service.dart';
 import 'utils/game_event_bus.dart';
 import 'utils/performance_service.dart';
+import 'utils/progress_service.dart';
 import 'utils/floating_text.dart';
 import 'components/player.dart';
 import 'components/asteroid.dart';
@@ -27,23 +29,35 @@ import 'components/difficulty_scaler.dart';
 import 'components/boss.dart';
 import 'components/boss_config.dart';
 import 'components/enemy_bullet.dart';
+import 'components/enemy_ship.dart';
+import 'components/run_upgrade.dart';
 
-enum GameState { menu, playing, paused, gameOver }
+enum GameState { menu, playing, paused, upgradeChoice, reviveOffer, gameOver }
 
-/// Top-level game class. Responsibilities after refactor:
+/// Top-level game class:
 ///   - Lifecycle (onLoad, onRemove)
 ///   - Input handling (pan, tap)
-///   - Spawning asteroids and power-ups
-///   - Score tracking and game-over logic
+///   - Spawning asteroids, enemy ships, power-ups and bosses
+///   - Score, coins, upgrade draft, revive and game-over logic
 ///   - Save/load/pause/resume orchestration
 ///
-/// HUD text rendering  → HUDComponent
-/// Difficulty ramp     → DifficultyScaler
+/// HUD rendering          → HUDComponent
+/// Difficulty ramp        → DifficultyScaler
+/// Ads                    → AdService
+/// Coins & hangar         → ProgressService
 /// Cross-component events → GameEventBus
 class GalaxyFighterGame extends FlameGame
     with PanDetector, TapDetector, HasCollisionDetection {
   static const int maxAsteroids = 30;
+  static const int maxEnemies = 8;
   static const int maxPowerUps = 3;
+
+  /// A boss every this many levels (level 5, 10, 15 ...).
+  static const int bossEveryNLevels = 5;
+
+  /// Level at which the first upgrade pick is offered (bosses give the rest).
+  static const int firstUpgradeLevel = 3;
+
   static final Random _random = Random();
 
   // --- Core state ---
@@ -52,16 +66,28 @@ class GalaxyFighterGame extends FlameGame
   late DifficultyScaler difficultyScaler;
 
   double spawnTimer = 0;
+  double enemyTimer = 0;
   double powerUpTimer = 0;
 
   int score = 0;
   int highScore = 0;
   int destroyedCount = 0;
+  int runCoins = 0;
   int _lastKnownLevel = 1;
 
   bool isBossFightActive = false;
   double _bossWarningTimer = 0;
   int? _pendingBossNumber;
+
+  /// Seconds until the upgrade draft opens (gives explosions time to play).
+  double _upgradeDelay = 0;
+  List<RunUpgrade> upgradeChoices = const [];
+
+  // --- Monetisation state, per run ---
+  bool _reviveUsed = false;
+  bool _watchedRewardThisRun = false;
+  bool coinsDoubled = false;
+  bool get canRevive => !_reviveUsed;
 
   GameState state = GameState.menu;
   bool hasSavedGame = false;
@@ -100,18 +126,19 @@ class GalaxyFighterGame extends FlameGame
     player = Player();
     add(player);
 
-    // HUD — owns all text rendering
     hud = HUDComponent();
     add(hud);
 
-    // Difficulty scaler — owns ramp logic
     difficultyScaler = DifficultyScaler(difficultyLevel: startDifficulty);
     _lastKnownLevel = startDifficulty;
     add(difficultyScaler);
 
-    // Event bus listeners owned by game.dart
-    GameEventBus.instance.on(GameEvent.asteroidDestroyed, _onAsteroidDestroyed);
-    GameEventBus.instance.on(GameEvent.bossDefeated, _onBossDefeated);
+    final bus = GameEventBus.instance;
+    bus.on(GameEvent.asteroidDestroyed, _onAsteroidDestroyed);
+    bus.on(GameEvent.enemyDestroyed, _onEnemyDestroyed);
+    bus.on(GameEvent.bossDefeated, _onBossDefeated);
+    bus.on(GameEvent.asteroidEscaped, _onComboBreaker);
+    bus.on(GameEvent.playerHit, _onComboBreaker);
 
     await PerformanceService.instance.stopTrace('app_start_to_interactive');
   }
@@ -138,35 +165,51 @@ class GalaxyFighterGame extends FlameGame
   void _onAsteroidDestroyed(GameEvent event, {dynamic data}) {
     if (state != GameState.playing) return;
     destroyedCount++;
+    runCoins += 1;
     if (data is ({int combo, int multiplier, int points})) {
       score += data.points;
     } else {
       score += 10 * hud.comboMultiplier;
     }
-    hud.score = score;
+  }
+
+  void _onEnemyDestroyed(GameEvent event, {dynamic data}) {
+    if (state != GameState.playing) return;
+    destroyedCount++;
+    if (data is ({({int combo, int multiplier, int points}) kill, int coins})) {
+      score += data.kill.points;
+      runCoins += data.coins;
+    }
+  }
+
+  void _onComboBreaker(GameEvent event, {dynamic data}) {
+    hud.breakCombo();
   }
 
   void _onBossDefeated(GameEvent event, {dynamic data}) {
     if (state != GameState.playing) return;
+    final bossNumber = _bossNumberForLevel(difficultyScaler.difficultyLevel);
     isBossFightActive = false;
     _pendingBossNumber = null;
     _bossWarningTimer = 0;
     difficultyScaler.resume();
     destroyedCount++;
+    runCoins += 25 * bossNumber;
 
     if (data is ({int combo, int multiplier, int points})) {
       score += data.points;
     }
-    hud.score = score;
 
-    add(Explosion(position: size / 2));
     add(FloatingText(
       position: size / 2,
-      text: 'BOSS DEFEATED!',
+      text: 'BOSS DEFEATED!  +${25 * bossNumber} coins',
       color: Colors.greenAccent,
-      duration: 2.5,
+      duration: 2.0,
     ));
+    _upgradeDelay = 1.6;
   }
+
+  int _bossNumberForLevel(int level) => max(1, level ~/ bossEveryNLevels);
 
   void _startBossFight(int bossNumber) {
     if (isBossFightActive || children.whereType<Boss>().isNotEmpty) return;
@@ -181,10 +224,11 @@ class GalaxyFighterGame extends FlameGame
     final config = BossConfig.forBoss(bossNumber);
     add(FloatingText(
       position: size / 2,
-      text: '⚠️ ${config.title} INCOMING!',
+      text: 'WARNING: ${config.title} INCOMING',
       color: Colors.redAccent,
       duration: 2.0,
     ));
+    SettingsProvider.instance.haptic(HapticStrength.medium);
     GameEventBus.instance.emit(GameEvent.bossSpawned, data: bossNumber);
   }
 
@@ -197,12 +241,80 @@ class GalaxyFighterGame extends FlameGame
   }
 
   void _clearWaveEntities() {
-    for (final asteroid in children.whereType<Asteroid>()) {
-      if (!asteroid.isRemoved) asteroid.removeFromParent();
+    for (final c in [
+      ...children.whereType<Asteroid>(),
+      ...children.whereType<EnemyShip>(),
+      ...children.whereType<EnemyBullet>(),
+    ]) {
+      if (!c.isRemoved) c.removeFromParent();
     }
-    for (final bullet in children.whereType<EnemyBullet>()) {
-      if (!bullet.isRemoved) bullet.removeFromParent();
+  }
+
+  // ------------------------------------------------------- Upgrade draft
+
+  void _offerUpgrade() {
+    final choices = RunUpgrade.draft(player, _random);
+    if (choices.isEmpty) return;
+    upgradeChoices = choices;
+    state = GameState.upgradeChoice;
+    pauseEngine();
+    overlays.add('Upgrade');
+  }
+
+  void chooseUpgrade(RunUpgrade upgrade) {
+    if (state != GameState.upgradeChoice) return;
+    upgrade.applyTo(player);
+    AnalyticsService.instance.logUpgradePicked(upgrade.name);
+    SettingsProvider.instance.haptic(HapticStrength.medium);
+    overlays.remove('Upgrade');
+    state = GameState.playing;
+    resumeEngine();
+  }
+
+  // ------------------------------------------------------ Revive (rewarded)
+
+  /// Called by the player when the last life is lost. Offers one revive per
+  /// run for watching a rewarded ad; otherwise ends the run.
+  void onOutOfLives() {
+    if (state != GameState.playing) return;
+    if (!canRevive) {
+      gameOver();
+      return;
     }
+    state = GameState.reviveOffer;
+    pauseEngine();
+    AnalyticsService.instance.logAd('revive_offered', 'revive');
+    overlays.add('Revive');
+  }
+
+  /// Shows the rewarded ad. Returns false if no ad was available or the
+  /// player closed it early (they stay on the revive screen).
+  Future<bool> acceptRevive() async {
+    if (state != GameState.reviveOffer) return false;
+    final earned = await AdService.instance.showRewarded('revive');
+    if (!earned || state != GameState.reviveOffer) return false;
+
+    _reviveUsed = true;
+    _watchedRewardThisRun = true;
+    // Give the player a clear screen to come back to.
+    for (final c in [
+      ...children.whereType<EnemyBullet>(),
+      ...children.whereType<Asteroid>(),
+      ...children.whereType<EnemyShip>(),
+    ]) {
+      if (!c.isRemoved) c.removeFromParent();
+    }
+    player.revive();
+    overlays.remove('Revive');
+    state = GameState.playing;
+    resumeEngine();
+    return true;
+  }
+
+  void declineRevive() {
+    if (state != GameState.reviveOffer) return;
+    overlays.remove('Revive');
+    gameOver();
   }
 
   // ----------------------------------------------------------- Game over
@@ -210,7 +322,10 @@ class GalaxyFighterGame extends FlameGame
   void gameOver() {
     if (state == GameState.gameOver) return;
     state = GameState.gameOver;
+    resumeEngine(); // may be paused if coming from the revive screen
     clearGameState();
+
+    ProgressService.instance.addCoins(runCoins);
 
     if (score > highScore) {
       highScore = score;
@@ -218,9 +333,8 @@ class GalaxyFighterGame extends FlameGame
     }
 
     // Sync to cloud leaderboard
-    final deviceId = UserService().deviceId;
-    final userName = UserService().userName;
-    CloudService().updateScore(deviceId, userName, score);
+    CloudService().updateScore(
+        UserService().deviceId, UserService().userName, score);
 
     // Persist to Hall of Fame
     SharedPreferences.getInstance().then((prefs) {
@@ -243,18 +357,30 @@ class GalaxyFighterGame extends FlameGame
     overlays.add('GameOver');
   }
 
+  /// Rewarded ad on the game-over screen: doubles the coins from this run.
+  Future<bool> doubleCoins() async {
+    if (coinsDoubled || state != GameState.gameOver || runCoins == 0) {
+      return false;
+    }
+    final earned = await AdService.instance.showRewarded('double_coins');
+    if (!earned) return false;
+    coinsDoubled = true;
+    _watchedRewardThisRun = true;
+    ProgressService.instance.addCoins(runCoins);
+    return true;
+  }
+
+  /// Between runs is the only place an interstitial may appear.
+  Future<void> _maybeShowRunEndAd() => AdService.instance
+      .maybeShowInterstitial(watchedRewardThisRun: _watchedRewardThisRun);
+
   // --------------------------------------------------------------- Input
 
   @override
   void onTapDown(TapDownInfo info) {
-    if (state == GameState.playing) {
-      final touchPoint = info.eventPosition.widget;
-      if (touchPoint.x > size.x / 2 - 40 &&
-          touchPoint.x < size.x / 2 + 40 &&
-          touchPoint.y < 60) {
-        pauseGame();
-      }
-    }
+    if (state != GameState.playing) return;
+    final p = info.eventPosition.widget;
+    if (hud.pauseButtonRect.contains(Offset(p.x, p.y))) pauseGame();
   }
 
   @override
@@ -263,47 +389,51 @@ class GalaxyFighterGame extends FlameGame
     player.moveBy(info.delta.global.x, info.delta.global.y);
   }
 
-  @override
-  void onPanStart(DragStartInfo info) {
-    if (state == GameState.gameOver) restart();
-  }
-
   // --------------------------------------------------------------- Update
 
   @override
   void update(double dt) {
     super.update(dt);
 
-    // Tell HUD whether to render
-    final isActive =
-        state == GameState.playing || state == GameState.paused;
+    final isActive = state == GameState.playing ||
+        state == GameState.paused ||
+        state == GameState.upgradeChoice ||
+        state == GameState.reviveOffer;
     hud.visible = isActive;
-
     if (!isActive) return;
 
-    // Push live values to HUD each frame
     hud.score = score;
     hud.lives = player.lives;
+    hud.maxLives = player.maxLives;
+    hud.runCoins = runCoins;
 
-    // DifficultyScaler updates itself; just read current level for spawning
     if (state != GameState.playing) return;
 
-    if (difficultyScaler.difficultyLevel > _lastKnownLevel) {
+    final level = difficultyScaler.difficultyLevel;
+    if (level > _lastKnownLevel) {
       final oldLevel = _lastKnownLevel;
-      _lastKnownLevel = difficultyScaler.difficultyLevel;
-      
+      _lastKnownLevel = level;
       GameEventBus.instance.emit(GameEvent.levelUp);
 
-      if (difficultyScaler.difficultyLevel % 10 == 0) {
+      if (level % bossEveryNLevels == 0) {
         // The boss warning takes the centre of the screen instead.
-        _startBossFight(difficultyScaler.difficultyLevel ~/ 10);
+        _startBossFight(_bossNumberForLevel(level));
       } else {
         add(FloatingText(
           position: size / 2,
-          text: 'LEVEL $oldLevel COMPLETED',
+          text: 'LEVEL $oldLevel COMPLETE',
           color: Colors.yellow,
-          duration: 2.0,
+          duration: 1.6,
         ));
+        if (level == firstUpgradeLevel) _upgradeDelay = 1.2;
+      }
+    }
+
+    if (_upgradeDelay > 0) {
+      _upgradeDelay -= dt;
+      if (_upgradeDelay <= 0) {
+        _offerUpgrade();
+        return;
       }
     }
 
@@ -317,26 +447,39 @@ class GalaxyFighterGame extends FlameGame
 
     if (isBossFightActive) return;
 
-    // Spawn asteroids
+    // Asteroids
     spawnTimer += dt;
     if (spawnTimer > difficultyScaler.spawnRate) {
       if (children.whereType<Asteroid>().length < maxAsteroids) {
-        add(Asteroid(size.x,
-            difficultyLevel: difficultyScaler.difficultyLevel));
+        add(Asteroid(size.x, difficultyLevel: level));
       }
       spawnTimer = 0;
     }
 
-    // Spawn power-ups
+    // Enemy ships (from level 2)
+    final enemyRate = difficultyScaler.enemySpawnRate;
+    if (enemyRate != null) {
+      enemyTimer += dt;
+      if (enemyTimer > enemyRate) {
+        enemyTimer = 0;
+        if (children.whereType<EnemyShip>().length < maxEnemies) {
+          add(EnemyShip(
+            kind: EnemyShip.pickFor(level),
+            x: 40 + _random.nextDouble() * (size.x - 80),
+            speedMult: difficultyScaler.enemySpeedMult,
+          ));
+        }
+      }
+    }
+
+    // Power-ups
     powerUpTimer += dt;
     if (powerUpTimer > 8) {
       if (children.whereType<PowerUp>().length < maxPowerUps) {
         final types = PowerUpType.values;
-        final type = types[_random.nextInt(types.length)];
         add(PowerUp(
-          type: type,
-          position:
-              Vector2(_random.nextDouble() * (size.x - 40) + 20, -40),
+          type: types[_random.nextInt(types.length)],
+          position: Vector2(_random.nextDouble() * (size.x - 40) + 20, -40),
         ));
       }
       powerUpTimer = 0;
@@ -353,6 +496,9 @@ class GalaxyFighterGame extends FlameGame
       prefs.setInt('saved_lives', player.lives);
       prefs.setInt('saved_difficulty', difficultyScaler.difficultyLevel);
       prefs.setInt('saved_destroyed', destroyedCount);
+      prefs.setInt('saved_run_coins', runCoins);
+      prefs.setBool('saved_revive_used', _reviveUsed);
+      prefs.setString('saved_player_stats', jsonEncode(player.statsToMap()));
       // A boss fight in progress (or about to start) must survive a resume,
       // otherwise it is skipped: the boss check only runs on level-up.
       prefs.setBool('saved_boss_active', isBossFightActive);
@@ -370,11 +516,20 @@ class GalaxyFighterGame extends FlameGame
 
   Future<void> loadGameState() async {
     final prefs = await SharedPreferences.getInstance();
+    player.reset();
+    final stats = prefs.getString('saved_player_stats');
+    if (stats != null) {
+      try {
+        player.statsFromMap(jsonDecode(stats) as Map<String, dynamic>);
+      } catch (_) {/* keep defaults */}
+    }
     score = prefs.getInt('saved_score') ?? 0;
-    player.lives = prefs.getInt('saved_lives') ?? 3;
+    player.lives = prefs.getInt('saved_lives') ?? player.maxLives;
     difficultyScaler.reset(prefs.getInt('saved_difficulty') ?? 1);
     _lastKnownLevel = difficultyScaler.difficultyLevel;
     destroyedCount = prefs.getInt('saved_destroyed') ?? 0;
+    runCoins = prefs.getInt('saved_run_coins') ?? 0;
+    _reviveUsed = prefs.getBool('saved_revive_used') ?? false;
     hud.score = score;
 
     player.restorePowerUps(
@@ -385,9 +540,9 @@ class GalaxyFighterGame extends FlameGame
 
     final bossWasActive = prefs.getBool('saved_boss_active') ?? false;
     final level = difficultyScaler.difficultyLevel;
-    if (bossWasActive && level % 10 == 0) {
+    if (bossWasActive && level % bossEveryNLevels == 0) {
       // The boss restarts at full health.
-      _startBossFight(level ~/ 10);
+      _startBossFight(_bossNumberForLevel(level));
     }
   }
 
@@ -421,7 +576,8 @@ class GalaxyFighterGame extends FlameGame
     GameEventBus.instance.emit(GameEvent.gameStarted);
   }
 
-  void goToMainMenu() {
+  Future<void> goToMainMenu() async {
+    if (state == GameState.gameOver) await _maybeShowRunEndAd();
     overlays.remove('GameOver');
     overlays.remove('PauseMenu');
     overlays.add('MainMenu');
@@ -436,7 +592,8 @@ class GalaxyFighterGame extends FlameGame
     }
   }
 
-  void restart() {
+  Future<void> restart() async {
+    if (state == GameState.gameOver) await _maybeShowRunEndAd();
     overlays.remove('GameOver');
     overlays.remove('MainMenu');
     overlays.remove('PauseMenu');
@@ -446,11 +603,14 @@ class GalaxyFighterGame extends FlameGame
 
     score = 0;
     destroyedCount = 0;
+    runCoins = 0;
     spawnTimer = 0;
+    enemyTimer = 0;
     powerUpTimer = 0;
-    isBossFightActive = false;
-    _bossWarningTimer = 0;
-    _pendingBossNumber = null;
+    _upgradeDelay = 0;
+    _reviveUsed = false;
+    _watchedRewardThisRun = false;
+    coinsDoubled = false;
 
     final startDifficulty =
         RemoteConfigService.instance.baseDifficulty.clamp(1, 999);
@@ -461,27 +621,31 @@ class GalaxyFighterGame extends FlameGame
     player.reset();
     clearGameState();
 
+    if (!ProgressService.instance.tutorialSeen) {
+      ProgressService.instance.markTutorialSeen();
+      add(FloatingText(
+        position: size / 2,
+        text: 'Drag anywhere to fly\nYour ship fires by itself',
+        color: Colors.white,
+        duration: 4.0,
+      ));
+    }
+
     GameEventBus.instance.emit(GameEvent.gameRestarted);
   }
 
   void _resetWorld() {
-    for (final o in children.whereType<Asteroid>()) {
-      if (!o.isRemoved) o.removeFromParent();
-    }
-    for (final b in children.whereType<Bullet>()) {
-      if (!b.isRemoved) b.removeFromParent();
-    }
-    for (final e in children.whereType<Explosion>()) {
-      if (!e.isRemoved) e.removeFromParent();
-    }
-    for (final p in children.whereType<PowerUp>()) {
-      if (!p.isRemoved) p.removeFromParent();
-    }
-    for (final boss in children.whereType<Boss>()) {
-      if (!boss.isRemoved) boss.removeFromParent();
-    }
-    for (final eb in children.whereType<EnemyBullet>()) {
-      if (!eb.isRemoved) eb.removeFromParent();
+    for (final c in [
+      ...children.whereType<Asteroid>(),
+      ...children.whereType<Bullet>(),
+      ...children.whereType<Explosion>(),
+      ...children.whereType<PowerUp>(),
+      ...children.whereType<Boss>(),
+      ...children.whereType<EnemyBullet>(),
+      ...children.whereType<EnemyShip>(),
+      ...children.whereType<FloatingText>(),
+    ]) {
+      if (!c.isRemoved) c.removeFromParent();
     }
     isBossFightActive = false;
     _bossWarningTimer = 0;
@@ -494,9 +658,6 @@ class GalaxyFighterGame extends FlameGame
 
   @override
   void onRemove() {
-    GameEventBus.instance.off(
-        GameEvent.asteroidDestroyed, _onAsteroidDestroyed);
-    GameEventBus.instance.off(GameEvent.bossDefeated, _onBossDefeated);
     GameEventBus.instance.clear();
     shootPool.dispose();
     explosionPool.dispose();
