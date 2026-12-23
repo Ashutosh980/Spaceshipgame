@@ -60,19 +60,71 @@ class AdService {
     ConsentInformation.instance.requestConsentInfoUpdate(
       ConsentRequestParameters(),
       () async {
-        await ConsentForm.loadAndShowConsentFormIfRequired((_) {});
+        await ConsentForm.loadAndShowConsentFormIfRequired((formError) {
+          if (formError != null) {
+            debugPrint('Consent form error: ${formError.message} '
+                '(${formError.errorCode})');
+          }
+        });
         completer.complete();
       },
-      (_) => completer.complete(),
+      (formError) {
+        debugPrint('Consent info update error: ${formError.message} '
+            '(${formError.errorCode})');
+        // Consent from an earlier launch may still allow ads.
+        completer.complete();
+      },
     );
     await completer.future;
+    await _startAdsIfAllowed();
+  }
 
+  bool _sdkStarted = false;
+
+  Future<void> _startAdsIfAllowed() async {
     _canRequestAds = await ConsentInformation.instance.canRequestAds();
     if (!_canRequestAds) return;
-
-    await MobileAds.instance.initialize();
+    if (!_sdkStarted) {
+      _sdkStarted = true;
+      await MobileAds.instance.initialize();
+    }
     _loadRewarded();
     _loadInterstitial();
+  }
+
+  // ------------------------------------------------------ Privacy options
+
+  /// True when the player is in a region (such as the EU) where Google
+  /// requires a way to change their ad consent later. The Settings screen
+  /// shows a "Privacy choices" button only then.
+  Future<bool> isPrivacyOptionsRequired() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return false;
+    }
+    try {
+      final status =
+          await ConsentInformation.instance.getPrivacyOptionsRequirementStatus();
+      return status == PrivacyOptionsRequirementStatus.required;
+    } catch (e) {
+      debugPrint('Privacy options status error: $e');
+      return false;
+    }
+  }
+
+  /// Re-opens the consent form so the player can change their choice.
+  Future<void> showPrivacyOptionsForm() async {
+    if (!await isPrivacyOptionsRequired()) return;
+    final done = Completer<void>();
+    ConsentForm.showPrivacyOptionsForm((formError) {
+      if (formError != null) {
+        debugPrint('Privacy options form error: ${formError.message} '
+            '(${formError.errorCode})');
+      }
+      done.complete();
+    });
+    await done.future;
+    // The choice may now allow (or stop) ads.
+    await _startAdsIfAllowed();
   }
 
   // ------------------------------------------------------------- Rewarded
