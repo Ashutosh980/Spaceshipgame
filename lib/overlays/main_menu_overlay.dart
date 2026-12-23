@@ -9,6 +9,8 @@ import '../utils/remote_config_service.dart';
 import '../utils/settings_provider.dart';
 import '../utils/user_service.dart';
 import '../utils/cloud_service.dart';
+import '../utils/progress_service.dart';
+import 'hangar_dialog.dart';
 import 'menu_button.dart';
 
 class MainMenuOverlay extends StatefulWidget {
@@ -71,7 +73,7 @@ class _MainMenuOverlayState extends State<MainMenuOverlay> {
                       'Background Music',
                       style: TextStyle(color: Colors.white, fontSize: 18),
                     ),
-                    activeColor: const Color(0xFF00E676),
+                    activeThumbColor: const Color(0xFF00E676),
                     value: settings.musicEnabled,
                     onChanged: (val) => settings.toggleMusic(),
                   ),
@@ -80,9 +82,18 @@ class _MainMenuOverlayState extends State<MainMenuOverlay> {
                       'Sound Effects (SFX)',
                       style: TextStyle(color: Colors.white, fontSize: 18),
                     ),
-                    activeColor: const Color(0xFF00E676),
+                    activeThumbColor: const Color(0xFF00E676),
                     value: settings.sfxEnabled,
                     onChanged: (val) => settings.toggleSfx(),
+                  ),
+                  SwitchListTile(
+                    title: const Text(
+                      'Vibration',
+                      style: TextStyle(color: Colors.white, fontSize: 18),
+                    ),
+                    activeThumbColor: const Color(0xFF00E676),
+                    value: settings.vibrationEnabled,
+                    onChanged: (val) => settings.toggleVibration(),
                   ),
                 ],
               );
@@ -128,7 +139,8 @@ class _MainMenuOverlayState extends State<MainMenuOverlay> {
                   IconButton(
                     icon: const Icon(Icons.edit, color: Colors.white70),
                     onPressed: () async {
-                      String tempName = UserService().userName;
+                      final nameController =
+                          TextEditingController(text: UserService().userName);
                       final String? newName = await showDialog<String>(
                         context: context,
                         builder: (context) {
@@ -139,6 +151,7 @@ class _MainMenuOverlayState extends State<MainMenuOverlay> {
                               style: TextStyle(color: Colors.white),
                             ),
                             content: TextField(
+                              maxLength: 20,
                               style: const TextStyle(color: Colors.white),
                               decoration: const InputDecoration(
                                 enabledBorder: UnderlineInputBorder(
@@ -148,8 +161,7 @@ class _MainMenuOverlayState extends State<MainMenuOverlay> {
                                   borderSide: BorderSide(color: Color(0xFFFFAB00)),
                                 ),
                               ),
-                              onChanged: (val) => tempName = val,
-                              controller: TextEditingController(text: tempName),
+                              controller: nameController,
                             ),
                             actions: [
                               TextButton(
@@ -160,7 +172,8 @@ class _MainMenuOverlayState extends State<MainMenuOverlay> {
                                 ),
                               ),
                               TextButton(
-                                onPressed: () => Navigator.pop(context, tempName),
+                                onPressed: () =>
+                                    Navigator.pop(context, nameController.text),
                                 child: const Text(
                                   'SAVE',
                                   style: TextStyle(color: Color(0xFFFFAB00)),
@@ -228,7 +241,7 @@ class _MainMenuOverlayState extends State<MainMenuOverlay> {
                                     width: 1.5,
                                   ),
                                   borderRadius: BorderRadius.circular(8),
-                                  color: const Color(0xFF00E676).withOpacity(0.1),
+                                  color: const Color(0xFF00E676).withAlpha(25),
                                 )
                               : null,
                           child: ListTile(
@@ -287,7 +300,18 @@ class _MainMenuOverlayState extends State<MainMenuOverlay> {
         final jsonStr = RemoteConfigService.instance.specialEventsJson;
         List<dynamic> events = [];
         try {
-          events = jsonDecode(jsonStr);
+          final decoded = jsonDecode(jsonStr);
+          if (decoded is List) {
+            // Keep only well-formed entries; anything else would crash below.
+            events = decoded
+                .whereType<Map>()
+                .map((e) => {
+                      'title': e['title']?.toString(),
+                      'description': e['description']?.toString(),
+                      'imageUrl': e['imageUrl']?.toString(),
+                    })
+                .toList();
+          }
         } catch (e) {
           // Fallback for JSON parse errors
         }
@@ -377,10 +401,15 @@ class _MainMenuOverlayState extends State<MainMenuOverlay> {
     return Material(
       color: Colors.black.withAlpha(200),
       child: Center(
+        // Scrolls on short screens so no button is ever cut off.
+        child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(vertical: 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Image.asset('assets/images/ship.png', width: 140, height: 140),
+            _CoinBar(onChanged: () => setState(() {})),
+            const SizedBox(height: 8),
+            Image.asset('assets/images/ship.png', width: 110, height: 110),
             const SizedBox(height: 10),
             const Text(
               'GALAXY FIGHTER',
@@ -392,7 +421,7 @@ class _MainMenuOverlayState extends State<MainMenuOverlay> {
                 shadows: [Shadow(color: Color(0xFF00E5FF), blurRadius: 20)],
               ),
             ),
-            const SizedBox(height: 40),
+            const SizedBox(height: 24),
             if (widget.game.state == GameState.paused || _hasSavedGame)
               MenuButton(
                 title: 'RESUME GAME',
@@ -403,6 +432,11 @@ class _MainMenuOverlayState extends State<MainMenuOverlay> {
               title: 'START GAME',
               color: const Color(0xFF00E5FF),
               onTap: widget.game.restart,
+            ),
+            MenuButton(
+              title: 'HANGAR',
+              color: const Color(0xFFFFD740),
+              onTap: () => showHangarDialog(context),
             ),
             MenuButton(
               title: 'HALL OF FAME',
@@ -434,6 +468,52 @@ class _MainMenuOverlayState extends State<MainMenuOverlay> {
             ],
           ],
         ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Coin balance plus the once-a-day reward button.
+class _CoinBar extends StatelessWidget {
+  final VoidCallback onChanged;
+  const _CoinBar({required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = ProgressService.instance;
+    return ListenableBuilder(
+      listenable: progress,
+      builder: (context, _) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.monetization_on, color: Color(0xFFFFD740)),
+          const SizedBox(width: 6),
+          Text(
+            '${progress.coins}',
+            style: const TextStyle(
+              color: Color(0xFFFFD740),
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          if (progress.dailyRewardAvailable) ...[
+            const SizedBox(width: 16),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFFFD740),
+                foregroundColor: Colors.black,
+                shape: const StadiumBorder(),
+              ),
+              icon: const Icon(Icons.card_giftcard),
+              label: Text('DAILY +${ProgressService.dailyReward}'),
+              onPressed: () {
+                progress.claimDailyReward();
+                onChanged();
+              },
+            ),
+          ],
+        ],
       ),
     );
   }

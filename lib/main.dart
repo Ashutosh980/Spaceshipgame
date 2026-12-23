@@ -11,10 +11,14 @@ import 'utils/storage_service.dart';
 import 'utils/settings_provider.dart';
 import 'utils/user_service.dart';
 import 'utils/performance_service.dart';
+import 'utils/progress_service.dart';
+import 'utils/ad_service.dart';
 import 'game.dart';
 import 'overlays/main_menu_overlay.dart';
 import 'overlays/pause_menu_overlay.dart';
 import 'overlays/game_over_overlay.dart';
+import 'overlays/upgrade_overlay.dart';
+import 'overlays/revive_overlay.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -34,6 +38,7 @@ void main() async {
   await StorageService().init();
   await RemoteConfigService.instance.initialize();
   await UserService().init();
+  await ProgressService.instance.init();
 
   final settingsProvider = SettingsProvider.instance;
   await settingsProvider.init();
@@ -45,6 +50,10 @@ void main() async {
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
 
   final game = GalaxyFighterGame();
+
+  // Consent form + ad preloading run in the background; the game doesn't
+  // wait for them.
+  AdService.instance.init();
 
   runApp(
     ChangeNotifierProvider.value(
@@ -71,6 +80,10 @@ void main() async {
                   GameOverOverlay(game: game as GalaxyFighterGame),
               'PauseMenu': (context, game) =>
                   PauseMenuOverlay(game: game as GalaxyFighterGame),
+              'Upgrade': (context, game) =>
+                  UpgradeOverlay(game: game as GalaxyFighterGame),
+              'Revive': (context, game) =>
+                  ReviveOverlay(game: game as GalaxyFighterGame),
             },
           ),
         ),

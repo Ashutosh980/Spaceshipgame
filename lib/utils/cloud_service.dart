@@ -1,5 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'storage_service.dart';
 
 class CloudService {
   // Singleton pattern for global access
@@ -47,11 +47,10 @@ class CloudService {
         }
       });
       
-      // Update local high score as well to keep sync
-      final prefs = await SharedPreferences.getInstance();
-      final localHighScore = prefs.getInt('highScore') ?? 0;
-      if (newScore > localHighScore) {
-         await prefs.setInt('highScore', newScore);
+      // Keep the local high score in sync (same key StorageService uses).
+      final storage = StorageService();
+      if (newScore > storage.getHighScore()) {
+        await storage.setHighScore(newScore);
       }
 
     } catch (e) {

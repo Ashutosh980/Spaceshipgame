@@ -49,6 +49,9 @@ class Explosion extends PositionComponent {
     final progress = elapsed / duration;
     final alpha = (1.0 - progress).clamp(0.0, 1.0);
 
+    // Draw around the centre of the box, not its top-left corner.
+    canvas.translate(size.x / 2, size.y / 2);
+
     // Central flash
     if (progress < 0.3) {
       final flashAlpha = ((0.3 - progress) / 0.3 * 255).toInt();

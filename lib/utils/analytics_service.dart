@@ -27,4 +27,18 @@ class AnalyticsService {
       parameters: {'level': level},
     );
   }
+
+  Future<void> logAd(String action, String placement) async {
+    await _analytics.logEvent(
+      name: 'ad_$action',
+      parameters: {'placement': placement},
+    );
+  }
+
+  Future<void> logUpgradePicked(String upgrade) async {
+    await _analytics.logEvent(
+      name: 'upgrade_picked',
+      parameters: {'upgrade': upgrade},
+    );
+  }
 }

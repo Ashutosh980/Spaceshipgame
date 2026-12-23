@@ -1,0 +1,43 @@
+rules_version = '2';
+
+// Leaderboard: users/{deviceId} = { userName, highScore, updatedAt }.
+// Without Firebase Auth there is no way to prove a write comes from the
+// device it names, so these rules limit the damage: valid shapes only,
+// scores can only go up and must be plausible, and nothing can be deleted.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function validName(n) {
+      return n is string && n.size() > 0 && n.size() <= 20;
+    }
+    function validScore(s) {
+      return s is int && s >= 0 && s <= 10000000;
+    }
+
+    match /users/{deviceId} {
+      allow read: if true;
+
+      allow create: if request.resource.data.keys().hasOnly(['userName', 'highScore', 'updatedAt'])
+        && validName(request.resource.data.userName)
+        && validScore(request.resource.data.highScore)
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if request.resource.data.keys().hasOnly(['userName', 'highScore', 'updatedAt'])
+        && validName(request.resource.data.userName)
+        && (
+          // name change only
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['userName'])
+          ||
+          // new, higher score
+          (validScore(request.resource.data.highScore)
+            && request.resource.data.highScore > resource.data.highScore
+            && request.resource.data.updatedAt == request.time)
+        );
+
+      allow delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

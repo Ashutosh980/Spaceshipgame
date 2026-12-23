@@ -1,23 +1,35 @@
+import 'dart:math';
 import 'package:flame/components.dart';
 import 'package:flame/collisions.dart';
 import 'package:flutter/material.dart';
-import 'package:galaxy_fighter/utils/game_event_bus.dart';
 import '../game.dart';
+import '../utils/game_event_bus.dart';
 import 'asteroid.dart';
 import 'boss.dart';
+import 'enemy_ship.dart';
 import 'explosion.dart';
-import '../utils/floating_text.dart';
 
 class Bullet extends PositionComponent
-    with CollisionCallbacks, HasGameRef<GalaxyFighterGame> {
-  final double speed = 600;
+    with CollisionCallbacks, HasGameReference<GalaxyFighterGame> {
+  static const double speed = 650;
 
-  Bullet({required Vector2 position})
-      : super(
+  final int damage;
+  final Vector2 _velocity;
+
+  /// [angle] tilts the shot away from straight up (radians, + = right).
+  Bullet({required Vector2 position, this.damage = 1, double angle = 0})
+      : _velocity = Vector2(sin(angle), -cos(angle)) * speed,
+        super(
           position: position,
           size: Vector2(6, 20),
           anchor: Anchor.center,
+          angle: angle,
         );
+
+  static final Paint _glowPaint = Paint()
+    ..color = const Color(0xFF00E5FF)
+    ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
+  static final Paint _corePaint = Paint()..color = Colors.white;
 
   @override
   Future<void> onLoad() async {
@@ -26,16 +38,10 @@ class Bullet extends PositionComponent
 
   @override
   void render(Canvas canvas) {
-    // Glowing cyan bullet
-    final paint = Paint()
-      ..color = const Color(0xFF00E5FF)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
     canvas.drawRRect(
       RRect.fromRectAndRadius(size.toRect(), const Radius.circular(3)),
-      paint,
+      _glowPaint,
     );
-    // Bright core
-    final corePaint = Paint()..color = Colors.white;
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         Rect.fromCenter(
@@ -45,63 +51,47 @@ class Bullet extends PositionComponent
         ),
         const Radius.circular(2),
       ),
-      corePaint,
+      _corePaint,
     );
   }
 
   @override
   void update(double dt) {
     super.update(dt);
-    position.y -= speed * dt;
-    if (position.y < -size.y) {
-      if (!isRemoved) removeFromParent();
+    position.addScaled(_velocity, dt);
+    if (position.y < -size.y ||
+        position.x < -size.x ||
+        position.x > game.size.x + size.x) {
+      removeFromParent();
     }
   }
 
- @override
+  @override
   void onCollision(Set<Vector2> intersectionPoints, PositionComponent other) {
+    // Removal is deferred to the end of the tick, so without these guards one
+    // bullet could hit two targets, or two bullets could both "kill" the same
+    // target and score it twice.
+    if (isRemoving || isRemoved) return;
+
     if (other is Asteroid) {
-      other.health--;
-
+      if (other.health <= 0) return;
+      other.health -= damage;
       if (other.health <= 0) {
-        final kill = gameRef.hud.recordKill();
-
-        gameRef.playSfx('explosion.wav');
-        gameRef.add(Explosion(position: other.position.clone()));
-
-        gameRef.screenshake(
-          duration: 0.15,
-          intensity: (kill.combo * 0.1).clamp(0.2, 1.0),
-        );
-
-        gameRef.add(FloatingText(
-          position: other.position.clone(),
-          text: '+${kill.points}',
-          color: Color.lerp(
-            Colors.yellow,
-            Colors.red,
-            (kill.combo / 10).clamp(0.0, 1.0),
-          ) ?? Colors.yellow,
-        ));
-
-        if (!other.isRemoved) other.removeFromParent();
-
-        GameEventBus.instance.emit(
-          GameEvent.asteroidDestroyed,
-          data: kill,
-        );
+        final kill = game.hud.recordKill();
+        game.playSfx('explosion.wav');
+        game.add(Explosion(position: other.position.clone()));
+        other.removeFromParent();
+        GameEventBus.instance.emit(GameEvent.asteroidDestroyed, data: kill);
       }
-
-      if (!isRemoved) removeFromParent();
+      removeFromParent();
+    } else if (other is EnemyShip) {
+      if (other.health <= 0) return;
+      other.takeDamage(damage);
+      removeFromParent();
     } else if (other is Boss) {
-      other.takeDamage(1);
-      gameRef.add(FloatingText(
-        position: other.position.clone(),
-        text: '-1',
-        color: Colors.orange,
-        duration: 0.6,
-      ));
-      if (!isRemoved) removeFromParent();
+      if (other.health <= 0) return;
+      other.takeDamage(damage);
+      removeFromParent();
     }
     super.onCollision(intersectionPoints, other);
   }

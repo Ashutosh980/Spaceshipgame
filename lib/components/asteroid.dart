@@ -2,21 +2,25 @@ import 'dart:math';
 import 'package:flame/components.dart';
 import 'package:flame/collisions.dart';
 import '../game.dart';
+import '../utils/game_event_bus.dart';
 
 class Asteroid extends SpriteComponent
-    with CollisionCallbacks, HasGameRef<GalaxyFighterGame> {
+    with CollisionCallbacks, HasGameReference<GalaxyFighterGame> {
+  static final Random _random = Random();
+
   final double speed;
   final double rotationSpeed;
   int health;
 
   Asteroid(double screenWidth, {int difficultyLevel = 1})
-      : speed = 150 + Random().nextDouble() * (150 + difficultyLevel * 20),
-        rotationSpeed = (Random().nextDouble() - 0.5) * 2,
-        health = 1 + (Random().nextBool() && difficultyLevel > 3 ? 1 : 0),
+      : speed = 150 + _random.nextDouble() * (150 + difficultyLevel * 20),
+        rotationSpeed = (_random.nextDouble() - 0.5) * 2,
+        health = 1 + (_random.nextBool() && difficultyLevel > 3 ? 1 : 0),
         super(
-          size: Vector2.all(50 + Random().nextDouble() * 30),
+          size: Vector2.all(50 + _random.nextDouble() * 30),
           position: Vector2(
-            Random().nextDouble() * (screenWidth - 60),
+            // Anchor is the centre: keep the whole asteroid on screen.
+            30 + _random.nextDouble() * (screenWidth - 60),
             -60,
           ),
           anchor: Anchor.center,
@@ -37,8 +41,10 @@ class Asteroid extends SpriteComponent
     super.update(dt);
     position.y += speed * dt;
     angle += rotationSpeed * dt;
-    if (position.y > gameRef.size.y + size.y) {
-      if (!isRemoved) removeFromParent();
+    if (position.y > game.size.y + size.y) {
+      // Letting one past costs you your combo.
+      GameEventBus.instance.emit(GameEvent.asteroidEscaped);
+      removeFromParent();
     }
   }
 }

@@ -2,16 +2,20 @@ import 'package:flame/components.dart';
 import 'package:flame/collisions.dart';
 import 'package:flutter/material.dart';
 import '../game.dart';
-import 'player.dart';
 
 class EnemyBullet extends PositionComponent
     with CollisionCallbacks, HasGameReference<GalaxyFighterGame> {
   final double speed;
 
+  /// Unit direction of travel. Straight down unless aimed.
+  final Vector2 direction;
+
   EnemyBullet({
     required Vector2 position,
     required this.speed,
-  }) : super(
+    Vector2? direction,
+  })  : direction = (direction ?? Vector2(0, 1)).normalized(),
+        super(
           position: position,
           size: Vector2(8, 18),
           anchor: Anchor.center,
@@ -49,18 +53,18 @@ class EnemyBullet extends PositionComponent
   @override
   void update(double dt) {
     super.update(dt);
-    position.y += speed * dt;
-    if (position.y > game.size.y + size.y) {
+    position.addScaled(direction, speed * dt);
+    if (position.y > game.size.y + size.y ||
+        position.y < -size.y * 4 ||
+        position.x < -size.x * 4 ||
+        position.x > game.size.x + size.x * 4) {
       if (!isRemoved) removeFromParent();
     }
   }
 
   @override
   void onCollision(Set<Vector2> intersectionPoints, PositionComponent other) {
-    if (other is Player) {
-      other.takeHit();
-      if (!isRemoved) removeFromParent();
-    }
+    // Hits on the player are handled in Player.onCollision.
     super.onCollision(intersectionPoints, other);
   }
 }

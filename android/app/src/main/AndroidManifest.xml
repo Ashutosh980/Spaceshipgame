@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"> <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
+    xmlns:tools="http://schemas.android.com/tools">
 
     <application
         android:label="Galaxy Fighter"
@@ -23,6 +23,10 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- AdMob app id for Galaxy Fighter. -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="ca-app-pub-9383091777642428~5888879826"/>
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
