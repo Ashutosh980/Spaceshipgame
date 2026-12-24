@@ -3,7 +3,7 @@ import 'package:flutter/painting.dart' show Color;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// A ship the player can fly. Each one plays differently.
-enum ShipType { interceptor, striker, guardian, phantom, destroyer }
+enum ShipType { interceptor, striker, guardian, phantom, destroyer, nightwing }
 
 class ShipInfo {
   final String name;
@@ -21,6 +21,9 @@ class ShipInfo {
   final double powerUpDurationMult;
   final bool startsShielded;
 
+  /// Seconds between bombs; 0 = this ship has no bombs.
+  final double bombInterval;
+
   const ShipInfo({
     required this.name,
     required this.tagline,
@@ -34,6 +37,7 @@ class ShipInfo {
     this.fireRateMult = 1,
     this.powerUpDurationMult = 1,
     this.startsShielded = false,
+    this.bombInterval = 0,
   });
 
   /// Short stat lines for the hangar card, good first.
@@ -42,6 +46,8 @@ class ShipInfo {
           ('${livesBonus > 0 ? '+' : ''}$livesBonus life', livesBonus > 0),
         if (damageBonus != 0) ('+$damageBonus damage', true),
         if (startGunLevel > 0) ('Starts with twin guns', true),
+        if (bombInterval > 0)
+          ('Area bomb every ${bombInterval.toStringAsFixed(1)}s', true),
         if (startsShielded) ('Starts shielded', true),
         if (fireRateMult != 1)
           (
@@ -134,6 +140,17 @@ class ProgressService extends ChangeNotifier {
       damageBonus: 1,
       startGunLevel: 1,
       fireRateMult: 0.8,
+    ),
+    ShipType.nightwing: ShipInfo(
+      name: 'Nightwing',
+      tagline: 'Stealth bomber. Carpet-bombs whole swarms',
+      sprite: 'ship_bomber.png',
+      cost: 3500,
+      color: Color(0xFFFF4081),
+      scale: 1.35,
+      livesBonus: 1,
+      bombInterval: 2.5,
+      fireRateMult: 0.7,
     ),
   };
 

@@ -7,6 +7,7 @@ import '../utils/game_event_bus.dart';
 import '../utils/progress_service.dart';
 import '../utils/settings_provider.dart';
 import 'asteroid.dart';
+import 'bomb.dart';
 import 'bullet.dart';
 import 'enemy_bullet.dart';
 import 'enemy_ship.dart';
@@ -33,6 +34,7 @@ class Player extends SpriteComponent
   double shootCooldown = 0;
   double _invincibleTimer = 0;
   double _engineGlow = 0;
+  double _bombTimer = 0;
 
   /// The ship flown this run (the hangar choice when the run started).
   ShipType ship = ShipType.interceptor;
@@ -202,6 +204,7 @@ class Player extends SpriteComponent
     rapidFireTimer = 0;
     multiShotTimer = 0;
     _invincibleTimer = 0;
+    _bombTimer = 0;
   }
 
   /// Brings the player back after a rewarded-ad revive.
@@ -237,6 +240,19 @@ class Player extends SpriteComponent
 
     // Auto-shoot
     shoot();
+
+    // Bomber ships also drop area bombs on a timer.
+    final bombInterval = ProgressService.ships[ship]!.bombInterval;
+    if (bombInterval > 0) {
+      _bombTimer += dt;
+      if (_bombTimer >= bombInterval) {
+        _bombTimer = 0;
+        game.add(Bomb(
+          position: position + Vector2(0, -size.y / 2),
+          damage: damage + 2,
+        ));
+      }
+    }
   }
 
   @override
