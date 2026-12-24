@@ -7,7 +7,6 @@ import '../utils/game_event_bus.dart';
 import 'asteroid.dart';
 import 'boss.dart';
 import 'enemy_ship.dart';
-import 'explosion.dart';
 
 class Bullet extends PositionComponent
     with CollisionCallbacks, HasGameReference<GalaxyFighterGame> {
@@ -75,13 +74,11 @@ class Bullet extends PositionComponent
 
     if (other is Asteroid) {
       if (other.health <= 0) return;
-      other.health -= damage;
-      if (other.health <= 0) {
+      if (other.takeDamage(damage)) {
         final kill = game.hud.recordKill();
         game.playSfx('explosion.wav');
-        game.add(Explosion(position: other.position.clone()));
-        other.removeFromParent();
-        GameEventBus.instance.emit(GameEvent.asteroidDestroyed, data: kill);
+        GameEventBus.instance.emit(GameEvent.asteroidDestroyed,
+            data: (kill: kill, coins: other.coinValue));
       }
       removeFromParent();
     } else if (other is EnemyShip) {

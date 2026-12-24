@@ -5,7 +5,18 @@ class FloatingText extends PositionComponent {
   final String text;
   final Color color;
   final double duration;
+  final double fontSize;
+
+  /// Optional coloured glow behind the text, for messages that must stand
+  /// out against the background (e.g. the boss warning).
+  final Color? glowColor;
+
+  /// Text wider than this wraps onto another line.
+  final double maxWidth;
   double elapsed = 0;
+
+  /// Fraction of [duration] the text stays fully opaque before fading.
+  static const double _holdFraction = 0.6;
 
   // Text layout is costly, so it is redone only when the fade level changes
   // (16 steps) rather than every frame.
@@ -18,6 +29,9 @@ class FloatingText extends PositionComponent {
     required this.text,
     required this.color,
     this.duration = 1.0,
+    this.fontSize = 24,
+    this.glowColor,
+    this.maxWidth = 340,
   }) : super(
           position: position,
           anchor: Anchor.center,
@@ -27,19 +41,31 @@ class FloatingText extends PositionComponent {
     final step = (alpha * _steps).ceil();
     if (_painter == null || step != _alphaStep) {
       _alphaStep = step;
+      final a = step / _steps;
       _painter = TextPainter(
         text: TextSpan(
           text: text,
           style: TextStyle(
-            fontSize: 24,
-            fontWeight: FontWeight.bold,
-            color: color.withValues(alpha: step / _steps),
-            shadows: const [Shadow(color: Colors.black, blurRadius: 2)],
+            fontSize: fontSize,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 1,
+            color: color.withValues(alpha: a),
+            // Shadows fade with the text: an opaque black shadow under a
+            // fading colour is what made messages turn dark.
+            shadows: [
+              if (glowColor != null)
+                Shadow(color: glowColor!.withValues(alpha: a), blurRadius: 16),
+              Shadow(
+                color: Colors.black.withValues(alpha: 0.8 * a),
+                blurRadius: 4,
+                offset: const Offset(0, 2),
+              ),
+            ],
           ),
         ),
         textDirection: TextDirection.ltr,
         textAlign: TextAlign.center,
-      )..layout();
+      )..layout(maxWidth: maxWidth);
     }
     return _painter!;
   }
@@ -47,7 +73,10 @@ class FloatingText extends PositionComponent {
   @override
   void render(Canvas canvas) {
     final progress = elapsed / duration;
-    final alpha = (1 - progress).clamp(0.0, 1.0);
+    // Fully visible for most of its life, then a quick fade.
+    final alpha = progress < _holdFraction
+        ? 1.0
+        : ((1 - progress) / (1 - _holdFraction)).clamp(0.0, 1.0);
 
     // Move upward
     final offset = Offset(

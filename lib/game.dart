@@ -165,10 +165,11 @@ class GalaxyFighterGame extends FlameGame
   void _onAsteroidDestroyed(GameEvent event, {dynamic data}) {
     if (state != GameState.playing) return;
     destroyedCount++;
-    runCoins += 1;
-    if (data is ({int combo, int multiplier, int points})) {
-      score += data.points;
+    if (data is ({({int combo, int multiplier, int points}) kill, int coins})) {
+      score += data.kill.points;
+      runCoins += data.coins;
     } else {
+      runCoins += 1;
       score += 10 * hud.comboMultiplier;
     }
   }
@@ -224,8 +225,10 @@ class GalaxyFighterGame extends FlameGame
     final config = BossConfig.forBoss(bossNumber);
     add(FloatingText(
       position: size / 2,
-      text: 'WARNING: ${config.title} INCOMING',
-      color: Colors.redAccent,
+      text: 'WARNING\n${config.title} INCOMING',
+      color: Colors.white,
+      glowColor: const Color(0xFFFF1744),
+      fontSize: 30,
       duration: 2.0,
     ));
     SettingsProvider.instance.haptic(HapticStrength.medium);

@@ -32,5 +32,16 @@ class BossConfig {
     );
   }
 
-  String get title => 'BOSS $bossNumber';
+  /// Which of the three boss designs this encounter uses.
+  int get design => (bossNumber - 1) % 3;
+
+  static const _names = ['REAPER', 'WRAITH', 'INFERNO'];
+
+  /// "REAPER", then "REAPER MK II" when the design comes round again.
+  String get title {
+    final mark = (bossNumber - 1) ~/ 3;
+    const numerals = ['', ' MK II', ' MK III', ' MK IV', ' MK V'];
+    return _names[design] +
+        (mark < numerals.length ? numerals[mark] : ' MK ${mark + 1}');
+  }
 }

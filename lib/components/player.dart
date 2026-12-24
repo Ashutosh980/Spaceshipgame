@@ -34,9 +34,17 @@ class Player extends SpriteComponent
   double _invincibleTimer = 0;
   double _engineGlow = 0;
 
+  /// The ship flown this run (the hangar choice when the run started).
+  ShipType ship = ShipType.interceptor;
+  Color _engineColor = const Color(0xFF64C8FF);
+  late final CircleHitbox _hitbox;
+
+  // Interceptor size; other ships scale from it.
+  static const double _baseWidth = 64, _baseHeight = 90;
+
   Player()
       : super(
-          size: Vector2(64, 90),
+          size: Vector2(_baseWidth, _baseHeight),
           anchor: Anchor.center,
         );
 
@@ -45,13 +53,29 @@ class Player extends SpriteComponent
 
   @override
   Future<void> onLoad() async {
-    sprite = await Sprite.load('ship.png');
+    await game.images
+        .loadAll([for (final s in ProgressService.ships.values) s.sprite]);
     position = Vector2(game.size.x / 2, game.size.y - 120);
-    add(CircleHitbox(
-      radius: size.x * 0.3,
-      position: size / 2,
-      anchor: Anchor.center,
-    ));
+    _hitbox = CircleHitbox(anchor: Anchor.center);
+    add(_hitbox);
+    _applyShipLook(ProgressService.instance.selectedShip);
+  }
+
+  /// Sprite, size, hitbox and engine colour of [type].
+  void _applyShipLook(ShipType type) {
+    ship = type;
+    final info = ProgressService.ships[type]!;
+    final image = game.images.fromCache(info.sprite);
+    sprite = Sprite(image);
+    // The variant sprites are stretched versions of ship.png (361x399).
+    size = Vector2(
+      _baseWidth * info.scale * image.width / 361,
+      _baseHeight * info.scale * image.height / 399,
+    );
+    _hitbox
+      ..radius = _baseWidth * info.scale * 0.3
+      ..position = size / 2;
+    _engineColor = info.color;
   }
 
   void moveBy(double dx, double dy) {
@@ -140,6 +164,7 @@ class Player extends SpriteComponent
         'fireRateMult': fireRateMult,
         'powerUpDurationMult': powerUpDurationMult,
         'magnet': magnet ? 1 : 0,
+        'ship': ship.index,
       };
 
   void statsFromMap(Map<String, dynamic> m) {
@@ -150,23 +175,30 @@ class Player extends SpriteComponent
     powerUpDurationMult =
         (m['powerUpDurationMult'] as num?)?.toDouble() ?? powerUpDurationMult;
     magnet = (m['magnet'] as num?) == 1;
+    final shipIndex = (m['ship'] as num?)?.toInt();
+    if (shipIndex != null && shipIndex < ShipType.values.length) {
+      _applyShipLook(ShipType.values[shipIndex]);
+    }
   }
 
   /// Starts a fresh run, applying permanent hangar upgrades.
   void reset() {
     final progress = ProgressService.instance;
+    _applyShipLook(progress.selectedShip);
+    final info = progress.ship;
     position = Vector2(game.size.x / 2, game.size.y - 120);
-    maxLives = 3 + progress.startingLivesBonus;
+    maxLives = max(1, 3 + progress.startingLivesBonus + info.livesBonus);
     lives = maxLives;
-    damage = 1 + progress.startingDamageBonus;
-    gunLevel = 0;
-    fireRateMult = progress.fireRateMult;
-    powerUpDurationMult = progress.powerUpDurationMult;
+    damage = 1 + progress.startingDamageBonus + info.damageBonus;
+    gunLevel = info.startGunLevel;
+    fireRateMult = progress.fireRateMult * info.fireRateMult;
+    powerUpDurationMult =
+        progress.powerUpDurationMult * info.powerUpDurationMult;
     magnet = false;
-    hasShield = false;
+    hasShield = info.startsShielded;
     hasRapidFire = false;
     hasMultiShot = false;
-    shieldTimer = 0;
+    shieldTimer = info.startsShielded ? 8 : 0;
     rapidFireTimer = 0;
     multiShotTimer = 0;
     _invincibleTimer = 0;
@@ -222,12 +254,7 @@ class Player extends SpriteComponent
 
     // Engine glow trail
     final enginePaint = Paint()
-      ..color = Color.fromARGB(
-        (120 + 60 * sin(_engineGlow)).toInt(),
-        100,
-        200,
-        255,
-      )
+      ..color = _engineColor.withAlpha((120 + 60 * sin(_engineGlow)).toInt())
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
     canvas.drawOval(
       Rect.fromCenter(

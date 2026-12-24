@@ -17,7 +17,7 @@ void main() {
     final boss5 = BossConfig.forBoss(5);
 
     expect(boss5.maxHealth, 20 + 5 * 25);
-    expect(boss5.title, 'BOSS 5');
+    expect(boss5.title, 'WRAITH MK II');
     expect(boss5.bulletCount, lessThanOrEqualTo(5));
   });
 }

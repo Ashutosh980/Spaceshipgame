@@ -427,7 +427,15 @@ class _MainMenuOverlayState extends State<MainMenuOverlay> {
           children: [
             _CoinBar(onChanged: () => setState(() {})),
             const SizedBox(height: 8),
-            Image.asset('assets/images/ship.png', width: 110, height: 110),
+            // Shows the ship picked in the hangar.
+            ListenableBuilder(
+              listenable: ProgressService.instance,
+              builder: (context, _) => Image.asset(
+                'assets/images/${ProgressService.instance.ship.sprite}',
+                width: 110,
+                height: 110,
+              ),
+            ),
             const SizedBox(height: 10),
             const Text(
               'GALAXY FIGHTER',
