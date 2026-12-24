@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Deep-space colour behind the splash screen and the game. -->
+    <color name="splash_background">#03060F</color>
+</resources>
